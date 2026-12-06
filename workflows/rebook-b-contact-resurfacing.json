@@ -1,0 +1,418 @@
+{
+  "name": "Rebook B - Contact resurfacing",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        112
+      ],
+      "id": "02df2974-794b-4ff2-8754-2fa7908752a0",
+      "name": "Start run"
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "operation": "getAll",
+        "additionalFields": {
+          "propertiesCollection": {
+            "propertiesValues": {
+              "properties": [
+                "firstname",
+                "email",
+                "last_meeting_date"
+              ],
+              "propertyMode": "valueOnly"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.2,
+      "position": [
+        224,
+        112
+      ],
+      "id": "d555493a-1b62-49a4-95dd-3fdef6fe1e51",
+      "name": "Get HubSpot contacts"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const meetingRaw = $json.properties.last_meeting_date?.value;\nconst meetingDate = meetingRaw ? new Date(Number(meetingRaw)) : null;\nconst daysSince = meetingDate ? Math.floor((Date.now() - meetingDate.getTime()) / 86400000) : 9999;\nlet tier;\nif (daysSince <= 4) tier = 'Active';\nelse if (daysSince <= 7) tier = 'Needs resurface';\nelse tier = 'Urgent - reconnect';\nreturn { json: { contact_email: $json.properties.email.value, name: $json.properties.firstname?.value, days_since_touch: daysSince, tier } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        112
+      ],
+      "id": "1554c545-8f8d-4734-99e0-df536889719e",
+      "name": "Tier by days since last call"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "9f85f464-5c14-4fb1-b9ce-219a83ab8c4d",
+              "leftValue": "={{ $json.tier }}",
+              "rightValue": "Active",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        992,
+        112
+      ],
+      "id": "32b7f16d-0447-48ef-89d2-2e6d11cc163d",
+      "name": "Not active?"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.hubapi.com/crm/v3/objects/contacts/{{ encodeURIComponent($json.contact_email) }}?idProperty=email&properties=staleness_tier",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1232,
+        0
+      ],
+      "id": "a983a709-d32e-43b3-b754-42ed42dbffba",
+      "name": "Get current tier",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c8881b7b-b858-48ee-a9f0-45c226fb730a",
+              "leftValue": "={{ $json.properties.email.value }}",
+              "rightValue": "+rebooktest",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.3,
+      "position": [
+        448,
+        112
+      ],
+      "id": "d5140a80-0dda-44ff-8443-58216d5edf94",
+      "name": "Test contacts only"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "1fff0f34-53bf-43fd-b051-a6fe8c98cd1f",
+              "leftValue": "={{ $json.properties.staleness_tier }}",
+              "rightValue": "={{ $('Tier by days since last call').item.json.tier }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1456,
+        0
+      ],
+      "id": "f1e722b8-9374-4938-b60f-b7d0ceff4c33",
+      "name": "Already tiered?",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "email": "={{ $('Tier by days since last call').item.json.contact_email }}",
+        "additionalFields": {
+          "customPropertiesUi": {
+            "customPropertiesValues": [
+              {
+                "property": "staleness_tier",
+                "value": "={{ $('Tier by days since last call').item.json.tier }}"
+              }
+            ]
+          }
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        96
+      ],
+      "id": "c9744c91-8c3a-420b-a237-d755f5f6d0d8",
+      "name": "Save tier to HubSpot"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-3.1-flash-lite",
+          "mode": "list",
+          "cachedResultName": "models/gemini-3.1-flash-lite"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Write a short, warm, professional re-engagement email to {{ $('Tier by days since last call').item.json.name }}, who we haven't connected with in a while after a promising earlier conversation about our product. Reference that some time has passed, express continued interest in helping their team, and ask if they'd like to reconnect. Do not invent a company name or use placeholder brackets like [text] anywhere in the output. Under 100 words. Sign off as \"The team\".\n\nRespond in exactly this format, with nothing before or after:\nSUBJECT: <subject line here, no quotes>\nBODY: <the full email body here>",
+              "role": "model"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1904,
+        96
+      ],
+      "id": "f6106876-5743-4a59-b904-89aec732b78d",
+      "name": "Draft re-engagement (Gemini)"
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $json.content.parts[0].text.split('SUBJECT:').pop().split('BODY:')[0].trim() }}",
+        "message": "={{ $json.content.parts[0].text.split('BODY:').pop().trim() }}",
+        "options": {
+          "sendTo": "={{ $('Tier by days since last call').item.json.contact_email }}"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2272,
+        96
+      ],
+      "id": "f147f8a8-524c-449d-bb3d-e052398a2ed1",
+      "name": "Save as Gmail draft"
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "email": "={{ $json.contact_email }}",
+        "additionalFields": {
+          "customPropertiesUi": {
+            "customPropertiesValues": [
+              {
+                "property": "staleness_tier",
+                "value": "={{ $json.tier }}"
+              }
+            ]
+          }
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.2,
+      "position": [
+        1216,
+        208
+      ],
+      "id": "78607a21-40db-4188-acfe-967a7b6d1057",
+      "name": "Save Active tier"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "c80ebb72-3c4f-4984-b223-d07ee6b823c5",
+      "name": "Every day 9 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        304
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start run": {
+      "main": [
+        [
+          {
+            "node": "Get HubSpot contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get HubSpot contacts": {
+      "main": [
+        [
+          {
+            "node": "Test contacts only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tier by days since last call": {
+      "main": [
+        [
+          {
+            "node": "Not active?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Not active?": {
+      "main": [
+        [
+          {
+            "node": "Get current tier",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Active tier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test contacts only": {
+      "main": [
+        [
+          {
+            "node": "Tier by days since last call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get current tier": {
+      "main": [
+        [
+          {
+            "node": "Already tiered?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already tiered?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Save tier to HubSpot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save tier to HubSpot": {
+      "main": [
+        [
+          {
+            "node": "Draft re-engagement (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft re-engagement (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Save as Gmail draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every day 9 AM": {
+      "main": [
+        [
+          {
+            "node": "Get HubSpot contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

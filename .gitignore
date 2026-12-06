@@ -1,0 +1,10 @@
+# Never commit private material
+private/
+*.env
+.env*
+*key*.txt
+*credentials*
+exports/
+.DS_Store
+Thumbs.db
+screenshots/Screenshot*

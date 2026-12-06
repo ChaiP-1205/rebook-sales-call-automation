@@ -1,0 +1,395 @@
+{
+  "name": "Rebook A - No-show follow-up",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "id": "61db3fb6-6f37-4271-b80d-f89248c5c1d5",
+      "name": "Every hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "primary",
+          "mode": "id"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $now.minus({days:7})}}",
+        "timeMax": "={{ $now.minus({ hour: 1 }) }}",
+        "options": {
+          "query": "Demo call"
+        }
+      },
+      "id": "b71a50c0-b711-4039-b1cf-718f01ae04ae",
+      "name": "Find past demo calls",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        224,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "call_notes",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "contact_email",
+              "lookupValue": "={{ $json.attendees?.filter(a => !a.organizer)?.[0]?.email }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b57a0965-3b43-4389-b9e5-52b694087572",
+      "name": "Look up call notes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        80
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "068509aa-26ca-4bc1-bcce-a9ce6f37f91f",
+              "leftValue": "={{ $json.notes }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "34695079-c138-4ac0-b9e8-4c07a64a2741",
+      "name": "Notes empty?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        704,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "email": "={{$json.contact_email }}",
+        "additionalFields": {
+          "customPropertiesUi": {
+            "customPropertiesValues": [
+              {
+                "property": "notes_summary",
+                "value": "={{ $json.notes }}"
+              },
+              {
+                "property": "last_meeting_date",
+                "value": "={{ DateTime.fromISO($json.meeting_date).toUTC().startOf('day').toMillis() }}"
+              }
+            ]
+          },
+          "firstName": "={{ $('Find past demo calls').item.json.summary.split(/[:<>]+/).pop().trim().split(' ')[0] }}",
+          "lastName": "={{ $('Find past demo calls').item.json.summary.split(/[:<>]+/).pop().trim().split(' ').slice(1).join(' ') }}"
+        },
+        "options": {}
+      },
+      "id": "91fdf94e-5e33-4a23-9f0c-1f3a2df27863",
+      "name": "Save notes to HubSpot",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.2,
+      "position": [
+        944,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "ef6c6e3a-dfef-4f3d-9472-4db660eafeb3",
+              "leftValue": "={{ $json.properties.no_show_flag }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1184,
+        0
+      ],
+      "id": "826d89a1-2f8b-451d-a189-a7c8e4765c9e",
+      "name": "Already flagged?",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.hubapi.com/crm/v3/objects/contacts/{{ encodeURIComponent($json.contact_email) }}?idProperty=email&properties=no_show_flag",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        928,
+        16
+      ],
+      "id": "a34b68f8-a4d3-44e9-a368-5b4b761a502f",
+      "name": "Get HubSpot no-show flag",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "email": "={{ $('Look up call notes').item.json.contact_email }}",
+        "additionalFields": {
+          "customPropertiesUi": {
+            "customPropertiesValues": [
+              {
+                "property": "no_show_flag",
+                "value": "true"
+              },
+              {
+                "property": "last_meeting_date",
+                "value": "={{ DateTime.fromISO($('Look up call notes').item.json.meeting_date).toUTC().startOf('day').toMillis() }}"
+              }
+            ]
+          },
+          "firstName": "={{ $('Find past demo calls').item.json.summary.split(/[:<>]+/).pop().trim().split(' ')[0] }}",
+          "lastName": "={{ $('Find past demo calls').item.json.summary.split(/[:<>]+/).pop().trim().split(' ').slice(1).join(' ') }}"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.2,
+      "position": [
+        1552,
+        16
+      ],
+      "id": "718978fa-f33a-4525-a419-7c9a7290a42e",
+      "name": "Flag no-show in HubSpot"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-3-flash-preview",
+          "mode": "list",
+          "cachedResultName": "Gemini 3 Flash Preview",
+          "cachedResultUrl": ""
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Write a short, warm, professional follow-up email to {{ $('Find past demo calls').item.json.summary.split(/[:]+/).pop().trim() }}, who had a 30-minute demo call scheduled on {{ $('Look up call notes').item.json.meeting_date }} that they weren't able to make. Acknowledge schedules get busy, say we'd still love to reconnect, and ask them to pick a new time. Under 100 words. Sign off as \"The team\". The subject should mention the demo and anything else you find suitable.\n\nRespond in exactly this format, with nothing before or after:\nSUBJECT: <subject line here, no quotes>\nBODY: <the full email body here>"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1776,
+        16
+      ],
+      "id": "0c3c6352-6fb0-4a2e-8b89-afb844e26383",
+      "name": "Draft follow-up (Gemini)"
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $json.content.parts[0].text.match(/SUBJECT:\\s*(.+)/)?.[1]?.trim() }}",
+        "message": "={{ $json.content.parts[0].text.match(/BODY:\\s*([\\s\\S]+)/)?.[1]?.trim() }}",
+        "options": {
+          "sendTo": "={{ $('Flag no-show in HubSpot').item.json.properties.email.value }}"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2144,
+        16
+      ],
+      "id": "4e7bfa77-45ec-4785-9fa7-e77b4733caf9",
+      "name": "Save as Gmail draft"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every hour": {
+      "main": [
+        [
+          {
+            "node": "Find past demo calls",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find past demo calls": {
+      "main": [
+        [
+          {
+            "node": "Look up call notes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Look up call notes": {
+      "main": [
+        [
+          {
+            "node": "Notes empty?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notes empty?": {
+      "main": [
+        [
+          {
+            "node": "Get HubSpot no-show flag",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save notes to HubSpot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get HubSpot no-show flag": {
+      "main": [
+        [
+          {
+            "node": "Already flagged?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already flagged?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already flagged?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Flag no-show in HubSpot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Flag no-show in HubSpot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flag no-show in HubSpot": {
+      "main": [
+        [
+          {
+            "node": "Draft follow-up (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft follow-up (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Save as Gmail draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
